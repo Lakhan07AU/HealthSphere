@@ -124,29 +124,8 @@ The repository also contains doctor, consultation, pharmacy/store, and hospital-
 
 ---
 
-## 🖼️ A Peek Inside
 
-<div align="center">
 
-<img src="https://placehold.co/1100x560/062C30/E9FFFA?font= lato&text=Replace+with+Your+HealthSphere+Dashboard" width="94%" alt="Placeholder for a HealthSphere dashboard screenshot" />
-
-<sub>Design note: replace this placeholder with a real application screenshot before sharing the project publicly.</sub>
-
-</div>
-
-**Screenshots worth showcasing**
-
-| Screen | What it demonstrates |
-|---|---|
-| Dashboard | At-a-glance health workspace |
-| Family tree | Relationships and recorded family history |
-| Report analysis | Extracted report values and flags |
-| Insights & trends | Rules-based signals, records, and progress |
-| Care discovery | Doctor or care-related modules, if enabled |
-
-To add screenshots, create a `screenshots/` folder, place your images in it, and replace the placeholder URL with a relative path such as `screenshots/dashboard.png`.
-
----
 
 ## 🧠 How It Works
 
