@@ -822,7 +822,8 @@ const REM_TYPES = {
 VIEWS.reminders = async function (container) {
   const d = await api('/api/reminders');
   let reminders = (d.reminders || []).slice().sort((a, b) => (a.dueDate < b.dueDate ? -1 : 1));
-  let filter = localStorage.getItem('hs_rem_filter') || 'active';
+  let remindersEnabled = localStorage.getItem('hs_rem_enabled') !== 'false';
+  let filter = localStorage.getItem('hs_rem_filter') || (remindersEnabled ? 'active' : 'all');
 
   function daysUntil(iso) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -842,16 +843,26 @@ VIEWS.reminders = async function (container) {
     const active = reminders.filter(r => r.status === 'active');
     const completed = reminders.filter(r => r.status === 'completed');
     const disabled = reminders.filter(r => r.status === 'disabled');
-    const shown = filter === 'active' ? active : filter === 'completed' ? completed : filter === 'disabled' ? disabled : reminders;
+    const shown = !remindersEnabled
+      ? []
+      : (filter === 'active' ? active : filter === 'completed' ? completed : filter === 'disabled' ? disabled : reminders);
 
     container.innerHTML = `
       <div class="topbar">
-        <div><h1>Reminders</h1>
-        <div class="page-sub">Screenings, medication, measurements and checkups — auto-generated from your signals plus anything you add.</div></div>
-        <button class="btn" id="add-rem" style="flex-shrink:0">${iconLabel('plus', 'New reminder', 14)}</button>
+        <div>
+          <h1>Reminders</h1>
+          <div class="page-sub">Screenings, medication, measurements and checkups — auto-generated from your signals plus anything you add.</div>
+        </div>
+        <div class="row" style="gap:12px;align-items:center;flex-shrink:0">
+          <label class="row" style="gap:8px;align-items:center;cursor:pointer;margin:0" title="Toggle reminders">
+            <span style="font-size:12.5px;font-weight:600;color:var(--muted)">${remindersEnabled ? 'Active' : 'Muted'}</span>
+            <label class="lg-toggle" style="margin:0"><input type="checkbox" id="rem-enable" ${remindersEnabled ? 'checked' : ''}><span class="lg-toggle-slider"></span></label>
+          </label>
+          <button class="btn" id="add-rem">${iconLabel('plus', 'New reminder', 14)}</button>
+        </div>
       </div>
 
-      <div class="kpi-grid mb" style="grid-template-columns:repeat(3,1fr)">
+      <div class="kpi-grid mb" style="grid-template-columns:repeat(3,1fr);display:${remindersEnabled ? 'grid' : 'none'}">
         <div class="vital"><div class="vital-top"><b>Active</b><span class="ic-tint-primary">${icon('bell-ring', 18)}</span></div>
           <div class="vital-value">${active.length}</div>
           <div class="vital-sub"><span class="vital-trend">${active.filter(r => daysUntil(r.dueDate) < 0).length} overdue</span></div></div>
@@ -863,7 +874,7 @@ VIEWS.reminders = async function (container) {
           <div class="vital-sub"><span class="vital-trend">all time</span></div></div>
       </div>
 
-      <div class="lg-nut-toolbar mb" id="rem-filters">
+      <div class="lg-nut-toolbar mb" id="rem-filters" style="display:${remindersEnabled ? 'flex' : 'none'}">
         ${[['active', `bell Active (${active.length})`], ['completed', `check-circle Done (${completed.length})`], ['disabled', `x-circle Off (${disabled.length})`], ['all', `clipboard All (${reminders.length})`]]
           .map(([k, l]) => {
             const [ic, ...rest] = l.split(' ');
@@ -872,7 +883,9 @@ VIEWS.reminders = async function (container) {
       </div>
 
       <div class="card">
-        ${shown.length ? shown.map(r => {
+        ${!remindersEnabled
+          ? emptyState('Reminders are turned off', 'Use the toggle at the top to re-enable automated and custom reminders.', { icon: 'bell-off' })
+          : (shown.length ? shown.map(r => {
           const meta = REM_TYPES[r.type] || REM_TYPES.health;
           const overdue = r.status === 'active' && daysUntil(r.dueDate) < 0;
           return `
@@ -898,8 +911,18 @@ VIEWS.reminders = async function (container) {
               `}
             </div>
           </div>`;
-        }).join('') : emptyState('Nothing here', filter === 'active' ? 'No active reminders. Add one or regenerate from insights.' : 'No reminders in this view.', { icon: 'bell' })}
+        }).join('') : emptyState('Nothing here', filter === 'active' ? 'No active reminders. Add one or regenerate from insights.' : 'No reminders in this view.', { icon: 'bell' }))}
       </div>`;
+
+    /* enable / disable toggle */
+    const tog = container.querySelector('#rem-enable');
+    if (tog) {
+      tog.onchange = () => {
+        remindersEnabled = tog.checked;
+        localStorage.setItem('hs_rem_enabled', remindersEnabled ? 'true' : 'false');
+        render();
+      };
+    }
 
     /* filters */
     container.querySelectorAll('[data-filter]').forEach(b => {
