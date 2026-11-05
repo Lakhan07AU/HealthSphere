@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { db, persist } from './db.js';
 import { hashPassword, verifyPassword, audit, parseToken } from './auth.js';
-import { loginRateLimit } from './ratelimit.js';
+import { loginRateLimit, forgiveLoginRate } from './ratelimit.js';
 import { uid, haversine } from './util.js';
 import { fetchNearbyLive, geocodePlace, FACILITIES, CITIES } from './hospitals.js';
 
@@ -94,7 +94,7 @@ route('POST', /^\/api\/store\/auth\/register$/, (req, res, p) => {
 }, { auth: false });
 
 route('POST', /^\/api\/store\/auth\/login$/, (req, res, p) => {
-  const { allowed, retryAfterSec } = loginRateLimit(p.req);
+  const { allowed, retryAfterSec } = loginRateLimit(p.req, { keySuffix: 'store-login' });
   if (!allowed) {
     res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': String(retryAfterSec) });
     res.end(JSON.stringify({ error: 'Too many sign-in attempts. Please wait a minute and try again.' }));
@@ -107,6 +107,7 @@ route('POST', /^\/api\/store\/auth\/login$/, (req, res, p) => {
     if (!owner || !verifyPassword(String(b.password || ''), owner.passwordSalt, owner.passwordHash)) {
       throw new Error('Invalid email or password.');
     }
+    forgiveLoginRate(p.req, { keySuffix: 'store-login' });
     const token = issueStoreSession(owner.id);
     const store = db.stores.find(s => s.ownerId === owner.id);
     res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);

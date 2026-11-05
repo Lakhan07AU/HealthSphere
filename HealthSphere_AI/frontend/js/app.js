@@ -158,31 +158,28 @@ const App = {
 
   renderShell() {
     const initials = (this.user?.name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
-    const GROUPS = [
-      { label: 'Record', links: [
-        ['#/dashboard', 'Overview'], ['#/profile', 'Profile'],
-        ['#/family', 'Family'], ['#/reports', 'Reports'],
-        ['#/timeline', 'Timeline']] },
-      { label: 'Plan', links: [
-        ['#/insights', 'Insights'], ['#/lifestyle', 'Lifestyle'],
-        ['#/reminders', 'Reminders']] },
-      { label: 'Care', links: [
-        ['#/consult', 'Doctors'], ['#/stores', 'Stores'],
-        ['#/care', 'Care team'], ['#/hospitals', 'Nearby'], ['#/storage', 'Storage'], ['#/settings', 'Settings']] },
-      { label: 'Learn', links: [
-        ['#/research', 'Research Hub'], ['#/research/diseases', 'Disease Watch']] },
+    // Keep the primary bar short enough to stay on one line; the rest live in "More".
+    const NAV_PRIMARY = [
+      ['#/dashboard', 'Overview'], ['#/family', 'Family'], ['#/reports', 'Reports'],
+      ['#/insights', 'Insights'], ['#/lifestyle', 'Lifestyle'], ['#/reminders', 'Reminders'],
+      ['#/consult', 'Doctors'], ['#/research', 'Research Hub'],
     ];
-    const ALL = [...GROUPS.flatMap(g => g.links), ...(this.user?.isAdmin ? [['#/admin/overview', 'Admin']] : [])];
+    const NAV_MORE = [
+      ['#/profile', 'Profile'], ['#/timeline', 'Timeline'], ['#/stores', 'Stores'],
+      ['#/care', 'Care team'], ['#/hospitals', 'Nearby'], ['#/storage', 'Storage'],
+      ['#/settings', 'Settings'], ['#/research/diseases', 'Disease Watch'],
+    ];
+    const ALL = [...NAV_PRIMARY, ...NAV_MORE, ...(this.user?.isAdmin ? [['#/admin/overview', 'Admin']] : [])];
     document.getElementById('app').innerHTML = `
       <div class="shell top-shell">
         <a class="skip-link" href="#view">Skip to content</a>
         <header class="topnav">
           <div class="topnav-inner">
             <div class="brand"><span class="brand-mark" aria-hidden="true">H</span><span class="brand-text"><b>HealthSphere</b><span class="brand-ai">AI</span></span></div>
-            <button class="cmdk-trigger" id="cmdk-trigger" aria-label="Search and jump (Ctrl K)">
+            <button class="cmdk-trigger" id="cmdk-trigger" aria-keyshortcuts="Control+K">
               <span class="cmdk-icon" aria-hidden="true">${window.icon ? window.icon('search', 16) : '⌕'}</span>
               <span class="cmdk-ph">Search reports, metrics, family…</span>
-              <kbd>⌘K</kbd>
+              <kbd aria-hidden="true">⌘K</kbd>
             </button>
             <div class="topnav-right">
               <span id="net-pill" class="net-pill" hidden>Offline — showing saved data</span>
@@ -197,8 +194,16 @@ const App = {
             </div>
           </div>
           <nav class="topnav-links" aria-label="Primary">
-            ${GROUPS.map(g => `<span class="nav-group-label">${g.label}</span>${g.links.map(([h, l]) => `<button class="nav-item" data-h="${h}">${l}</button>`).join('')}`).join('<span class="nav-group-sep" aria-hidden="true"></span>')}
-            ${this.user?.isAdmin ? `<span class="nav-group-sep" aria-hidden="true"></span><button class="nav-item nav-admin" data-h="#/admin/overview">Admin</button>` : ''}
+            ${NAV_PRIMARY.map(([h, l]) => `<button class="nav-item" data-h="${h}">${l}</button>`).join('')}
+            <div class="nav-more">
+              <button class="nav-item nav-more-btn" id="nav-more-btn" aria-haspopup="true" aria-expanded="false" aria-controls="nav-more-menu">
+                More ${window.icon ? window.icon('chevron-down', 14) : '<span aria-hidden="true">▾</span>'}
+              </button>
+              <div class="nav-more-menu" id="nav-more-menu" role="menu" aria-labelledby="nav-more-btn" hidden>
+                ${NAV_MORE.map(([h, l]) => `<button class="nav-item" role="menuitem" data-h="${h}">${l}</button>`).join('')}
+                ${this.user?.isAdmin ? `<button class="nav-item nav-admin" role="menuitem" data-h="#/admin/overview">Admin</button>` : ''}
+              </div>
+            </div>
           </nav>
           <div class="crumbbar"><div class="crumbbar-inner"><span id="crumbs" aria-live="polite"></span></div></div>
         </header>
@@ -221,6 +226,7 @@ const App = {
       </div>`;
 
     this._bindShellNav();
+    this._bindNavMore();
     document.getElementById('nav-assistant').onclick = () => window.Assistant && Assistant.toggle(true);
     this._bindCmdk();
     this._bindFeedback();
@@ -508,17 +514,46 @@ const App = {
     if (!this._navDelegated) {
       this._navDelegated = true;
       document.addEventListener('click', e => {
+        const more = document.querySelector('.nav-more');
+        if (more && !more.contains(e.target)) App._closeNavMore();
         const t = e.target && e.target.closest ? e.target.closest('[data-h],[data-nav]') : null;
         if (!t || !document.contains(t)) return;
         const h = t.getAttribute('data-h') || t.getAttribute('data-nav');
         if (h && h.startsWith('#/')) {
           e.preventDefault();
+          App._closeNavMore();
           if (location.hash === h) App.route();
           else location.hash = h;
         }
       });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') App._closeNavMore();
+      });
     }
     this.activeNav();
+  },
+
+  _bindNavMore() {
+    const btn = document.getElementById('nav-more-btn');
+    const menu = document.getElementById('nav-more-menu');
+    if (!btn || !menu) return;
+    const wrap = btn.closest('.nav-more');
+    this._navMore = { btn, menu, wrap };
+    btn.onclick = e => {
+      e.preventDefault();
+      const open = menu.hidden;
+      menu.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      wrap.classList.toggle('open', open);
+    };
+  },
+
+  _closeNavMore() {
+    const m = this._navMore;
+    if (!m || !m.btn || !document.contains(m.btn)) return;
+    m.menu.hidden = true;
+    m.btn.setAttribute('aria-expanded', 'false');
+    m.wrap.classList.remove('open');
   },
 
   activeNav() {
@@ -545,6 +580,10 @@ const App = {
       if (on) activeBtn = b;
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    // If the current page lives in the "More" menu, mark the trigger as active.
+    const moreBtn = document.getElementById('nav-more-btn');
+    const moreMenu = document.getElementById('nav-more-menu');
+    if (moreBtn && moreMenu) moreBtn.classList.toggle('active', !!moreMenu.querySelector('.nav-item.active'));
     const crumbs = document.getElementById('crumbs');
     if (crumbs) {
       const label = NAMES[cur] || 'Overview';

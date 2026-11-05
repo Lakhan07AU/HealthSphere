@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { db, persist } from './db.js';
 import { hashPassword, verifyPassword, audit, parseToken } from './auth.js';
-import { loginRateLimit } from './ratelimit.js';
+import { loginRateLimit, forgiveLoginRate } from './ratelimit.js';
 import { uid, todayISO } from './util.js';
 
 /* ==================== DOCTOR AUTH & API ROUTES ==================== */
@@ -83,7 +83,7 @@ route('POST', /^\/api\/doctor\/auth\/register$/, (req, res, p) => {
 }, { auth: false });
 
 route('POST', /^\/api\/doctor\/auth\/login$/, (req, res, p) => {
-  const { allowed, retryAfterSec } = loginRateLimit(p.req);
+  const { allowed, retryAfterSec } = loginRateLimit(p.req, { keySuffix: 'doctor-login' });
   if (!allowed) {
     res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': String(retryAfterSec) });
     res.end(JSON.stringify({ error: 'Too many sign-in attempts. Please wait a minute and try again.' }));
@@ -96,6 +96,7 @@ route('POST', /^\/api\/doctor\/auth\/login$/, (req, res, p) => {
     if (!doctor || !verifyPassword(String(b.password || ''), doctor.passwordSalt, doctor.passwordHash)) {
       throw new Error('Invalid email or password.');
     }
+    forgiveLoginRate(p.req, { keySuffix: 'doctor-login' });
     const token = issueDoctorSession(doctor.id);
     res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
     ok(res, { doctor: pubDoctor(doctor), token });

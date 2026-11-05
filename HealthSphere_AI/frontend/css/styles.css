@@ -15,7 +15,7 @@
   --secondary:#EAF0F8;
   --secondary-fg:#0F1F33;
   --muted:#5B6E86;
-  --muted-fg:#8496AD;
+  --muted-fg:#5F7189; /* WCAG AA on white and #F3F6FA */
   --accent:#E8F1FC;
   --accent-fg:#003E85;
   --destructive:#C0392B;
@@ -96,17 +96,22 @@ select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='ht
 .emergency-btn:hover{background:var(--destructive);color:#fff;border-color:var(--destructive)}
 .signout-btn{background:var(--secondary);border:1px solid var(--border);color:#33465E;font-size:12px;font-weight:700;padding:8px 13px;border-radius:var(--radius-pill);cursor:pointer;font-family:inherit;min-height:36px}
 .signout-btn:hover{color:var(--destructive);border-color:#E5A9A3;background:#FDF1F0}
-/* grouped tab-cluster nav (pyronis pattern) */
-.topnav-links{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:1px 24px 9px;overflow-x:visible}
-.topnav-links::-webkit-scrollbar{display:none}
-.nav-group-label{font-size:9.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted-fg);padding:0 6px 0 10px;font-family:var(--font-display);flex-shrink:0}
-.nav-group-label:first-child{padding-left:0}
-.nav-group-sep{width:1px;height:20px;background:var(--border);margin:0 8px;flex-shrink:0}
+/* primary navigation + overflow menu */
+.topnav-links{max-width:1240px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:1px 24px 9px}
 .nav-item{display:inline-flex;align-items:center;padding:8px 14px;min-height:36px;border-radius:9px;color:#3D4F66;cursor:pointer;font-size:13px;font-weight:700;border:1px solid transparent;background:none;white-space:nowrap;font-family:var(--font-display);transition:all .14s}
 .nav-item:hover{background:var(--secondary);color:#0F1F33}
 .nav-item.active{background:var(--primary);color:#fff;box-shadow:var(--shadow-sm)}
 .nav-item.nav-admin{color:var(--destructive)}
 .nav-item.nav-admin.active{background:var(--destructive);color:#fff}
+/* overflow menu for secondary destinations */
+.nav-more{position:relative}
+@media (min-width:769px){.nav-more{margin-left:auto}}
+.nav-more-btn{gap:5px}
+.nav-more-btn svg{opacity:.75;transition:transform .15s}
+.nav-more.open .nav-more-btn svg{transform:rotate(180deg)}
+.nav-more-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:120;min-width:210px;max-width:calc(100vw - 24px);background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 32px rgba(15,31,51,.16);padding:6px;display:flex;flex-direction:column;gap:2px}
+.nav-more-menu[hidden]{display:none}
+.nav-more-menu .nav-item{width:100%;justify-content:flex-start;text-align:left;padding:9px 12px}
 .crumbbar{border-top:1px solid var(--border);background:#FAFCFE}
 .crumbbar-inner{max-width:1240px;margin:0 auto;padding:7px 24px;font-size:12px;color:var(--muted)}
 .crumb-home{font-weight:600}
@@ -602,7 +607,14 @@ details[open] summary::before{content:'–'}
   .sidebar{position:static;height:auto}
   .topnav-inner{flex-wrap:wrap;padding:10px 14px}
   .cmdk-trigger{order:3;flex-basis:100%;max-width:none}
-  .topnav-links{padding:2px 14px 9px}
+  /* nav behaves as a single-row horizontal scroll strip — never wraps into
+     broken rows. More menu stays on the right at every width. */
+  .topnav-links{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;padding:2px 14px 9px;gap:0}
+  .topnav-links::-webkit-scrollbar{display:none}
+  .topnav-links > .nav-item{flex:0 0 auto}
+  .topnav-links > .nav-more{flex:0 0 auto;margin-left:auto}
+  .nav-more-btn{position:sticky;right:0;z-index:2;background:var(--primary-soft, #E8F1FC)}
   .crumbbar-inner{padding:7px 14px}
   .g2,.g3,.g4,.benefit-row{grid-template-columns:1fr}
   .vitals-grid{grid-template-columns:1fr 1fr}
@@ -884,8 +896,9 @@ svg[aria-hidden="true"][viewBox="0 0 24 24"]{flex-shrink:0;vertical-align:middle
   .tree-node{min-width:0;max-width:none}
   .self-node{max-width:none}
   .topnav-inner{flex-wrap:wrap;padding:10px 14px;gap:8px}
-  .topnav-links{flex-wrap:wrap;overflow-x:visible;padding:2px 14px 8px}
-  .nav-item{padding:7px 12px;font-size:12.5px}
+  .topnav-links{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;
+    scrollbar-width:none;gap:0;padding:2px 14px 8px}
+  .topnav-links > .nav-item{flex:0 0 auto;padding:7px 10px;font-size:12.5px}
   .main{padding:14px 12px 60px}
   .grid{gap:12px}
   .g2,.g3,.g4{grid-template-columns:1fr}

@@ -113,9 +113,10 @@ VIEWS.profile = async function (container) {
 async function loadMetricsList(el) {
   const { metrics } = await api('/api/metrics');
   if (!metrics.length) { el.innerHTML = '<div class="empty">No measurements yet</div>'; return; }
+  const metricLabel = Object.fromEntries(METRIC_CHOICES);
   el.innerHTML = `<table class="tbl"><thead><tr><th>Metric</th><th>Value</th><th>Date</th><th>Source</th><th></th></tr></thead><tbody>
     ${metrics.slice(0, 25).map(m => `
-      <tr><td>${esc(m.label || m.key)}</td>
+      <tr><td>${esc(m.label || metricLabel[m.key] || m.key)}</td>
       <td class="num-cell"><b>${m.value}</b> ${esc(m.unit || '')} ${flagChip(m.flag)}</td>
       <td>${fmtDateUI(m.date)}</td>
       <td><span class="chip neutral">${m.source && m.source.startsWith('report') ? 'report' : 'manual'}</span></td>
@@ -923,7 +924,11 @@ VIEWS.reports = async function (container) {
       </div>
     </div>
 
-    <div class="card mt">
+    <div class="card mt" id="reports-card"></div>`;
+
+  const listCard = container.querySelector('#reports-card');
+  const paintList = reports => {
+    listCard.innerHTML = `
       <h2>Your reports (${reports.length})</h2>
       ${reports.map(r => `
         <div class="tl-event" style="cursor:pointer" data-open="${r.id}">
@@ -935,8 +940,14 @@ VIEWS.reports = async function (container) {
           </div>
           <span class="chip ${r.status === 'processed' ? 'ok' : 'bad'}">${r.status}</span>
           <span class="chip neutral">${r.structured?.tests?.length || 0} values</span>
-        </div>`).join('') || '<div class="empty">No reports uploaded yet</div>'}
-    </div>`;
+        </div>`).join('') || '<div class="empty">No reports uploaded yet</div>'}`;
+    listCard.querySelectorAll('[data-open]').forEach(el => el.onclick = () => openReportModal(el.dataset.open));
+  };
+  paintList(reports);
+  const refreshList = async () => {
+    try { const { reports: fresh } = await api('/api/reports'); paintList(fresh); } catch { /* keep current list */ }
+  };
+  window.__reportsRefresh = refreshList;
 
   const dz = container.querySelector('#dz');
   const fi = container.querySelector('#fi');
@@ -1005,6 +1016,7 @@ VIEWS.reports = async function (container) {
         ul.appendChild(li);
       }
       const got = report.structured?.tests?.length || 0;
+      await refreshList();
       toast(got ? `Report processed — ${got} value(s) added to your health graph.` : 'Report saved — no values auto-detected, please review.');
       setTimeout(() => openReportModal(report.id), 500);
     } catch (err) {
@@ -1018,6 +1030,7 @@ VIEWS.reports = async function (container) {
     const text = container.querySelector('#manual-text').value;
     try {
       const { report } = await api('/api/reports/manual', { method: 'POST', body: { text } });
+      await refreshList();
       toast('Text processed.'); openReportModal(report.id);
     } catch (err) { toast(err.message, 'err'); }
   };
@@ -1107,6 +1120,7 @@ async function openReportModal(id) {
       await api(`/api/reports/${id}/reextract`, { method: 'POST', body: { text } });
       m.close();
       toast('Text recognized — values re-extracted from the image.');
+      await window.__reportsRefresh?.();
       openReportModal(id);
     } catch (err) {
       toast(err.message, 'err');
@@ -1122,6 +1136,7 @@ async function openReportModal(id) {
       await api(`/api/reports/${id}/reextract`, { method: 'POST', body: { text: ta.value } });
       m.close();
       toast('Values re-extracted from your corrected text.');
+      await window.__reportsRefresh?.();
       openReportModal(id);
     } catch (err) {
       ocrBtn.disabled = false; ocrBtn.textContent = 'Re-extract values from this text';
@@ -1132,7 +1147,8 @@ async function openReportModal(id) {
     if (!(await confirmDlg('Delete report?', 'Extracted values already merged into trends will remain; only the report record is removed.', 'Delete'))) return;
     await api(`/api/reports/${id}`, { method: 'DELETE' });
     m.close(); toast('Report deleted');
-    const c = document.getElementById('view'); VIEWS.reports(c);
+    if (window.__reportsRefresh) await window.__reportsRefresh();
+    else VIEWS.reports(document.getElementById('view'));
   };
 }
 

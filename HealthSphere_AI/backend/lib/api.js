@@ -7,7 +7,7 @@ import {
   registerUser, loginUser, logoutToken, getAuthedUser, parseToken,
   changePassword, audit, isAdmin
 } from './auth.js';
-import { loginRateLimit } from './ratelimit.js';
+import { loginRateLimit, forgiveLoginRate } from './ratelimit.js';
 import { processDocument, explainReport, flagFor, structuredFromText } from './extraction.js';
 import { recognizeImage } from './ocr-server.js';
 import { buildSeries, analyzeSeries, labelOf } from './trends.js';
@@ -47,8 +47,8 @@ route('GET', /^\/api\/health$/, (req, res) => {
 }, { auth: false });
 
 /* ---------- AUTH ---------- */
-function checkLoginRate(req, res) {
-  const { allowed, retryAfterSec } = loginRateLimit(req);
+function checkLoginRate(req, res, keySuffix = '') {
+  const { allowed, retryAfterSec } = loginRateLimit(req, { keySuffix });
   if (!allowed) {
     res.writeHead(429, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': String(retryAfterSec) });
     res.end(JSON.stringify({ error: 'Too many sign-in attempts. Please wait a minute and try again.' }));
@@ -58,7 +58,7 @@ function checkLoginRate(req, res) {
 }
 
 route('POST', /^\/api\/auth\/register$/, (req, res, p) => {
-  if (!checkLoginRate(p.req, res)) return;
+  if (!checkLoginRate(p.req, res, 'register')) return;
   try {
     // Stamp request metadata onto the consent payload for the audit record.
     const body = {
@@ -71,6 +71,8 @@ route('POST', /^\/api\/auth\/register$/, (req, res, p) => {
     audit(user.id, 'account_created');
     audit(user.id, 'terms_accepted', `v${TERMS_VERSION}`);
     const { token } = loginUser({ email: p.body.email, password: p.body.password });
+    forgiveLoginRate(p.req, { keySuffix: 'register' });
+    forgiveLoginRate(p.req, { keySuffix: 'login' });
     setAuth(res, token);
     ok(res, { user: pub(user), token, isAdmin: isAdmin(user) });
   } catch (e) { bad(res, e); }
@@ -82,10 +84,11 @@ route('GET', /^\/api\/terms$/, (req, res) => {
 }, { auth: false });
 
 route('POST', /^\/api\/auth\/login$/, (req, res, p) => {
-  if (!checkLoginRate(p.req, res)) return;
+  if (!checkLoginRate(p.req, res, 'login')) return;
   try {
     const { user, token } = loginUser(p.body || {});
     audit(user.id, 'login');
+    forgiveLoginRate(p.req, { keySuffix: 'login' });
     setAuth(res, token);
     ok(res, { user: pub(user), token, isAdmin: isAdmin(user) });
   } catch (e) { bad(res, e, 401); }
