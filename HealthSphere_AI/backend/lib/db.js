@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -147,14 +147,24 @@ function toCamelCase(obj) {
 }
 
 async function connectPostgres() {
-  const client = new Client({
-    host: process.env.PG_HOST || 'localhost',
-    port: Number(process.env.PG_PORT || 5432),
-    user: process.env.PG_USER || 'postgres',
-    password: process.env.PG_PASSWORD || 'postgres',
-    database: process.env.PG_DATABASE || 'healthsphere',
-    ssl: false
-  });
+  const connStr = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+  let client;
+  if (connStr) {
+    const isLocal = connStr.includes('localhost') || connStr.includes('127.0.0.1');
+    client = new Client({
+      connectionString: connStr,
+      ssl: isLocal ? false : { rejectUnauthorized: false }
+    });
+  } else {
+    client = new Client({
+      host: process.env.PG_HOST || 'localhost',
+      port: Number(process.env.PG_PORT || 5432),
+      user: process.env.PG_USER || 'postgres',
+      password: process.env.PG_PASSWORD || 'postgres',
+      database: process.env.PG_DATABASE || 'healthsphere',
+      ssl: process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : false
+    });
+  }
   await client.connect();
 
   const schemaPath = path.join(ROOT, 'lib', 'schema.sql');

@@ -2,6 +2,10 @@
   "name": "healthsphere-ai-root",
   "private": true,
   "type": "module",
+  "scripts": {
+    "build": "cd backend && npm install",
+    "start": "node backend/server.js"
+  },
   "dependencies": {
     "pg": "^8.23.0"
   }
