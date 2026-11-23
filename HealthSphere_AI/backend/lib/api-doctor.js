@@ -191,7 +191,18 @@ route('POST', /^\/api\/doctor\/tickets\/([\w-]+)\/accept$/, async (req, res, p) 
   if (ticket.specialization !== doctor.specialization) return bad(res, new Error('Specialization mismatch.'));
 
   const b = p.body || {};
-  const slot = b.confirmedSlot || (ticket.preferredSlots && ticket.preferredSlots[0]) || new Date().toISOString();
+  // preferredSlots are free-text patient requests ("3-4 pm", "Today 1am"), not
+  // timestamps. confirmedSlot maps to a TIMESTAMPTZ column, and a non-ISO string
+  // aborts the entire persist transaction — every write then silently falls back
+  // to the JSON file and Postgres goes stale. Only accept a value Date can parse.
+  const asIso = v => {
+    if (!v) return null;
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? null : new Date(t).toISOString();
+  };
+  const slot = asIso(b.confirmedSlot)
+    || asIso(ticket.preferredSlots && ticket.preferredSlots[0])
+    || new Date().toISOString();
   const sessionId = crypto.randomBytes(12).toString('hex');
   const sessionLink = `/consult/room/${sessionId}`;
 

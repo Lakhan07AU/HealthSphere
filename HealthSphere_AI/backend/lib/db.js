@@ -224,6 +224,18 @@ async function loadFromPostgres(client) {
   return d;
 }
 
+/* TIMESTAMPTZ columns must never receive free text — e.g. a patient's
+   preferred slot "3-4 pm". One unparseable value aborts the whole snapshot
+   transaction, which silently diverts *every* write to the JSON fallback and
+   leaves Postgres stale. Coerce anything Date can't parse to NULL instead. */
+const TZ_COLUMNS = new Set(['createdat', 'updatedat', 'expiresat', 'confirmedslot', 'scheduledat', 'ts']);
+const toTz = v => {
+  if (v === null || v === undefined) return null;
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v.toISOString();
+  const t = Date.parse(String(v));
+  return Number.isNaN(t) ? null : new Date(t).toISOString();
+};
+
 async function persistToPostgres(client) {
   await client.query('BEGIN');
 
@@ -250,8 +262,12 @@ async function persistToPostgres(client) {
         const cols = Object.keys(item);
         // Arrays/objects must be sent as JSON text for JSONB columns; node-postgres
         // would otherwise serialize arrays as Postgres array literals.
-        const vals = Object.values(item).map(v =>
-          (v !== null && typeof v === 'object' && !(v instanceof Date)) ? JSON.stringify(v) : v);
+        const vals = Object.values(item).map((v, i) => {
+          if (TZ_COLUMNS.has(String(cols[i]).toLowerCase())) return toTz(v);
+          // Arrays/objects must be sent as JSON text for JSONB columns; node-postgres
+          // would otherwise serialize arrays as Postgres array literals.
+          return (v !== null && typeof v === 'object' && !(v instanceof Date)) ? JSON.stringify(v) : v;
+        });
         const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
         const colList = cols.join(', ');
         await client.query(`INSERT INTO ${pgName} (${colList}) VALUES (${placeholders})`, vals);
