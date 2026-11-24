@@ -66,5 +66,4 @@ assert.equal(d.creatinine.flag, 'normal', 'decimal-dropped creatinine range igno
 assert.equal(d.creatinine.refSource, 'typical', 'creatinine falls back to typical band');
 assert.equal(d.glucose_fasting.flag, 'high', 'undamaged lab range still trusted (high)');
 assert.equal(d.glucose_fasting.refSource, 'lab', 'undamaged lab range still used');
-
 console.log('[PASS] extraction.test.mjs — document intelligence pipeline OK');

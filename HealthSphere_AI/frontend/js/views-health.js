@@ -139,13 +139,24 @@ const CHILD_REL = ['Son', 'Daughter'];
 const SIB_REL = ['Brother', 'Sister'];
 const GEN_CLASS = { 0: 'ggp', 1: 'gp', 2: 'par', 3: 'sib', 4: 'kid' };
 
+/* Pedigree symbols follow sex (standard notation: square male · circle female ·
+   diamond = sex unknown). Records saved without sex fall back to the relation
+   so males still draw as squares. Display-only — nothing here writes back. */
+const MALE_REL = ['Father', 'Brother', 'Son', 'Grandfather', 'Uncle'];
+const FEMALE_REL = ['Mother', 'Sister', 'Daughter', 'Grandmother', 'Aunt'];
+const sexOf = m => (m && (m.sex || (MALE_REL.includes(m.relation) ? 'male' : FEMALE_REL.includes(m.relation) ? 'female' : ''))) || '';
+
 function initialsOf(name) {
   return String(name || '?').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || '?';
 }
 
 VIEWS.family = async function (container) {
-  const { members } = await api('/api/family');
+  const [{ members }, me] = await Promise.all([
+    api('/api/family'),
+    api('/api/me').catch(() => null) // profile.sex only draws the proband's symbol; optional
+  ]);
   const selfName = App.user?.name || 'You';
+  const selfSex = me?.profile?.sex || '';
 
   const byId = Object.fromEntries(members.map(m => [m.id, m]));
   const anchorOf = m => (m.relationTo && byId[m.relationTo]) || null;
@@ -594,7 +605,7 @@ VIEWS.family = async function (container) {
         const mate = mateId ? row.find(x => x.id === mateId) : null;
         if (mate) {
           placed.add(n.id); placed.add(mate.id);
-          const [left, right] = (n.m.sex === 'female' || mate.m.sex === 'male') ? [mate, n] : [n, mate];
+          const [left, right] = (sexOf(n.m) === 'female' || sexOf(mate.m) === 'male') ? [mate, n] : [n, mate];
           units.push({ type: 'couple', left, right, anchor: (nodeById[n.anchorId] || nodeById.you).x });
         }
       }
@@ -647,7 +658,8 @@ VIEWS.family = async function (container) {
     }
 
     /* Sibship drops: vertical from the parent point to a horizontal bar, with a
-       tick down to each child. */
+       tick down to each child. Every tick starts its own subpath at the bar, so
+       siblings are joined only by the bar — no diagonal lines between them. */
     const drops = [];
     const gpCouple = gfNode && gmNode && coupleOf[gfNode.id] ? [gfNode, gmNode] : null;
     if (gpCouple) {
@@ -672,11 +684,13 @@ VIEWS.family = async function (container) {
 
     const dropPath = d => {
       const childY = d.children.length ? d.children[0].y : d.y;
-      const barY = d.y + (childY - d.y) * 0.45;
+      /* 62% of the row gap: clears the parent's label lines (which end at
+         +62px) and still leaves a 32px tick down to each child. */
+      const barY = d.y + (childY - d.y) * 0.62;
       const xs = d.children.map(c => c.x);
       const minX = Math.min(...xs, d.x), maxX = Math.max(...xs, d.x);
       let p = `M ${d.x} ${d.y + HALF + 2} L ${d.x} ${barY} L ${minX} ${barY} L ${maxX} ${barY}`;
-      for (const c of d.children) p += ` L ${c.x} ${barY} L ${c.x} ${c.y - HALF - 2}`;
+      for (const c of d.children) p += ` M ${c.x} ${barY} L ${c.x} ${c.y - HALF - 2}`;
       return p;
     };
 
@@ -709,7 +723,7 @@ VIEWS.family = async function (container) {
       const isYou = n.id === 'you';
       const m = n.m;
       const name = isYou ? selfName : (m.name || shortLabel(m));
-      const sex = isYou ? '' : (m.sex || '');
+      const sex = isYou ? selfSex : sexOf(m);
       const affected = !isYou && ((m.conditions || []).length > 0 || m.cancerHistory);
       const deceased = !isYou && !!m.deceased;
       const fill = affected ? '#DC2626' : '#FFFFFF';
