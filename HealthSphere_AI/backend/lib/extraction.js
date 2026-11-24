@@ -388,7 +388,7 @@ function buildTest(key, hit, namePrinted, sex) {
 
   const [typLo, typHi] = refsFor(t, sex);
   // Prefer the laboratory's stated interval; fall back to the typical band
-  // when the printed one is missing or OCR-damaged (>10x off typical).
+  // when the printed one is missing or OCR-damaged (~10x off typical).
   let lo = typLo, hi = typHi, refSource = 'typical', note = null;
   const printed = parsePrintedRange(hit.after);
   if (printed && printed.damaged) {
@@ -397,11 +397,17 @@ function buildTest(key, hit, namePrinted, sex) {
   if (printed && printed.band) {
     const [pLo, pHi] = printed.band;
     // A printed low bound of 0 ("0 - 40") is legitimate, not damage.
-    const loBad = pLo != null && pLo > 0 && pLo < typLo / 10;
+    const loTooSmall = pLo != null && pLo > 0 && pLo <= typLo / 10;
+    // OCR dropping a decimal point inflates a bound by exactly 10x
+    // ("4.0 - 5.6" reads as "40-56", "0.7 - 1.3" as "07-13"). The comparison
+    // must be >=, not >: a strict 10x match slipped through before and turned
+    // a normal result into a false 'low' flag.
+    const loTooBig = pLo != null && typLo > 0 && pLo >= typLo * 10;
+    const hiTooBig = pHi != null && typHi > 0 && pHi >= typHi * 10;
     const damaged =
-      (pLo != null && pHi != null && (pLo > pHi || loBad || pHi > typHi * 10)) ||
-      (pLo == null && pHi != null && pHi > typHi * 10) ||
-      (pHi == null && pLo != null && pLo > 0 && pLo < typLo / 10);
+      (pLo != null && pHi != null && (pLo > pHi || loTooSmall || loTooBig || hiTooBig)) ||
+      (pLo == null && pHi != null && hiTooBig) ||
+      (pHi == null && pLo != null && loTooSmall);
     if (!damaged) { lo = pLo; hi = pHi; refSource = 'lab'; }
     else note = 'laboratory interval unclear in scan — typical band used';
   }

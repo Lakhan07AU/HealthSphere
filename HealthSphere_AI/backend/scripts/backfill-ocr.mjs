@@ -3,7 +3,9 @@
    server-side OCR, re-extract values, swap this report's metrics (same rule
    as the "re-extract" route: low-confidence never merges), and persist.
 
-   STOP THE SERVER FIRST (both write data/db.json):
+   STOP THE SERVER FIRST: the script and the running server each persist a
+   full snapshot (JSON file in dev, PostgreSQL in prod mode) — whichever
+   finishes last overwrites the other's changes, silently losing the repair.
      Get-Process node | Stop-Process -Force
      node scripts/backfill-ocr.mjs
    Run from the backend/ directory. */

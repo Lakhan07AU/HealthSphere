@@ -2,8 +2,8 @@
 
 > **Project:** AI-Powered Family Health & Preventive Care Management Platform
 > **Architecture:** Hybrid AI (Rules + Statistical Analytics + Explainable AI + Safety Layer) — deliberately no LLM in the clinical path
-> **Stack:** Vanilla-JS PWA · Zero-dependency Node.js · PostgreSQL · nginx + Docker · GitHub Actions
-> **Status verified:** 10/10 test suites pass · live server healthy on Postgres · auth-guarded APIs · CSP active
+> **Stack:** Vanilla-JS PWA · Minimal-dependency Node.js (pg + tesseract.js) · PostgreSQL · nginx + Docker · GitHub Actions
+> **Status verified:** 11/11 test suites pass · live server healthy on Postgres · auth-guarded APIs · CSP active
 
 ---
 
@@ -16,7 +16,7 @@
 | Auth guard | ✅ `/api/family` without token → 401 |
 | Database | ✅ PostgreSQL primary, JSON file fallback for dev/tests |
 | Security headers | ✅ CSP, X-Content-Type-Options, X-Frame-Options DENY, Referrer-Policy |
-| CI/CD | ✅ GitHub Actions: lint → test → real PG container → migrate → deploy |
+| CI/CD | ✅ GitHub Actions: syntax check → tests on real PG container → migration → a11y/ZAP scans; deploy/load-test steps self-skip until secrets are configured |
 | Containers | ✅ docker-compose: nginx (SPA) + Node (API), healthchecks |
 
 ---
@@ -58,28 +58,30 @@ HealthSphere_AI/
 │   │   ├── assistant.js      ← Rule-based explainable chatbot
 │   │   ├── research/         ← Research Hub (8 files): connectors, scheduler,
 │   │   │                       normalize, schema, offline summarizer, store
-│   │   ├── rag.js            ← RAG over published articles (offline vectors)
+│   │   ├── rag.js            ← RAG prototype over published articles (offline vectors)
+│   │   │                       NOTE: module exists but is NOT wired to any API route yet
 │   │   ├── hospitals.js      ← OpenStreetMap/Overpass nearby care
 │   │   ├── reminders.js, timeline.js, seed.js, util.js, atomic.js
 │   │   └── api-*.js          ← Feature routers: consult, doctor, store, admin2
-│   ├── tests/                ← 10 test suites (node:test style, zero deps)
+│   ├── tests/                ← 11 test suites (node:test style, zero deps)
 │   └── scripts/              ← reset, seed-admin, migrate-to-postgres, backfill
 │
 ├── ml/                       ← Python pipeline (offline, separate from runtime)
 │   ├── build_dataset.py      ← Synthetic contrastive triplets (no patient data)
 │   ├── train.py              ← Fine-tune EmbeddingGemma-300M for retrieval
+│   │                           (training NOT yet run — model access is gated, see ml/README.md)
 │   └── evaluate.py           ← Recall@K / MRR / nDCG vs baseline
 │
 ├── scripts/
 │   ├── load-test.js          ← k6: 100 VUs, p95 < 500ms, error < 0.1%
 │   └── migrate-to-postgres.mjs ← JSON → relational tables migration
 │
-├── .github/workflows/ci-cd.yml ← CI: lint → test → PG container → migrate → deploy
+├── .github/workflows/ci-cd.yml ← CI: syntax check → test on PG container → migrate → a11y/ZAP (deploy gated on secrets)
 ├── docker-compose.yml        ← One-command stack (nginx:8080 + node)
 ├── backend/Dockerfile        ← node:22-alpine, HEALTHCHECK /api/health
 ├── frontend/Dockerfile       ← nginx:1.27-alpine, /api proxy
 ├── api/index.js              ← Vercel serverless entry (same backend)
-├── PRODUCTION_PLAN.md        ← 4-5 day launch plan + 30-table schema
+├── PRODUCTION_PLAN.md        ← 4-5 day launch plan; its 30-table schema is a FUTURE target (current: 10 tables)
 └── PRODUCTION_PPT.md         ← Review presentation source
 ```
 
@@ -102,7 +104,7 @@ Browser SPA (vanilla JS)
 ### Model 1 — Document Intelligence (`extraction.js`, `pdftext.js`, `ocr-server.js`)
 - **Flow:** upload → validation → text extraction → entity extraction → unit/date normalization → reference-range evaluation → structured data → plain-language explanation.
 - **PDF:** custom miner walks `stream…endstream`, inflates FlateDecode with Node `zlib` — no pdf library.
-- **Photos:** browser OCR first (tesseract.js, images stay on device); server OCR fallback only if browser fails.
+- **Photos:** browser OCR first (tesseract.js); if that fails, a local server-side Tesseract fallback runs. Either way the image goes to your own server for storage — no third-party OCR service is ever called.
 - **25 analytes** with aliases, sex-specific bands, `lowIsBad` flags (HDL, eGFR, vitamins).
 - **Prompt-injection guard:** instruction-like lines in documents are detected and dropped.
 - **Why not LLM extraction:** an LLM can invent a number — unacceptable for health values. Regex is deterministic and testable.
@@ -134,7 +136,7 @@ Browser SPA (vanilla JS)
 ### Supporting AI
 - **Assistant (`assistant.js`):** rule-based chatbot — regex intents, reads only your records, explainable canned answers.
 - **Research Hub (`research/`):** ingests Europe PMC, ClinicalTrials.gov, PubMed, WHO DON (key-less), normalizes, de-duplicates, classifies evidence; high-risk content (cure claims, outbreaks, preprints) held for human review; offline extractive summarizer (no API cost, never fabricates).
-- **RAG (`rag.js`):** retrieves top-k published articles to ground insight explanations — deterministic 256-dim hashed-token vectors, persisted index, rebuilt on corpus hash change. Article text is data, never instructions.
+- **RAG (`rag.js`):** a prototype that retrieves top-k published articles using deterministic 256-dim hashed-token vectors (persisted index). **Status: implemented as a module but not yet wired into any API endpoint** — insights currently do not include RAG-grounded citations.
 
 ---
 
@@ -144,14 +146,14 @@ Browser SPA (vanilla JS)
 
 | Tech | Purpose | Why this | Why NOT alternatives |
 |---|---|---|---|
-| **Node.js ≥18 (vanilla `http`)** | API server, all logic | Built-in `fetch`, `zlib` (PDF), `crypto` (scrypt) — zero npm deps = no supply-chain risk, instant boot, runs anywhere | **Express/Fastify:** dependency for what `http` does; **Python/FastAPI:** two-language split, needs Celery/Redis for jobs, slower cold start |
+| **Node.js ≥18 (vanilla `http`)** | API server, all logic | Built-in `fetch`, `zlib` (PDF), `crypto` (scrypt) — only 2 npm deps (pg, tesseract.js), no supply-chain sprawl, instant boot, runs anywhere | **Express/Fastify:** dependency for what `http` does; **Python/FastAPI:** two-language split, needs Celery/Redis for jobs, slower cold start |
 | **Regex router (`api.js`)** | Endpoint routing | Full control, no middleware magic, easy to audit | **Express router:** unnecessary abstraction at this scale |
 
 ### Database
 
 | Tech | Purpose | Why this | Why NOT alternatives |
 |---|---|---|---|
-| **PostgreSQL (`pg`)** | Primary store, 30 tables, indexes | ACID for medical records, joins, JSONB for flexible fields, PITR backups, pgvector available | **MongoDB:** no relational integrity; **SQLite:** single-writer limits; **Firebase:** lock-in, weak complex queries |
+| **PostgreSQL (`pg`)** | Primary store - 10 tables (3 core + JSONB collections + 7 account/consult tables), primary keys (rows are loaded into memory at boot; no per-request query layer yet) | ACID for medical records, joins, JSONB for flexible fields, PITR backups, pgvector available | **MongoDB:** no relational integrity; **SQLite:** single-writer limits; **Firebase:** lock-in, weak complex queries |
 | **JSON file fallback** | Dev/test/graceful degradation | `npm start` runs with zero infra; tests never need a DB | Production: no concurrent safety → hence PG primary (dual-mode in `db.js`) |
 
 ### Frontend
@@ -168,7 +170,7 @@ Browser SPA (vanilla JS)
 | Tech | Purpose | Why this | Why NOT alternatives |
 |---|---|---|---|
 | **Custom PDF miner** | Text from digital PDFs | ~100 lines, `zlib.inflateSync`, no deps | **pdf-parse/pdfjs:** 1–5 MB deps, version conflicts |
-| **Tesseract.js (browser-first)** | OCR for photos/scans | Images never leave device (PHI privacy), zero server cost; server fallback only on failure | **Google Vision / Textract:** paid + health data leaves device |
+| **Tesseract.js (browser-first)** | OCR for photos/scans | Recognition runs in the browser by default (no server CPU); local server-side Tesseract fallback if browser OCR fails — **no external/cloud OCR provider in either path** | **Google Vision / Textract:** paid + health data leaves your deployment |
 | **Regex entity extraction** | Parse 25 analytes, units, dates | Deterministic, explainable, unit-tested | **LLM extraction:** can hallucinate values |
 
 ### Intelligence Layer
@@ -178,8 +180,8 @@ Browser SPA (vanilla JS)
 | **Least-squares regression** | Trend direction + significance | Explainable ("slope = X/year"), testable | **Prophet/ML:** Python runtime, overkill for small n |
 | **Expert rules + safety layer** | Risk signals, never diagnoses | Full factor-level explainability, regulatory-safe | **LLM diagnosis:** hallucination + liability + black box |
 | **Offline extractive summarizer** | Research summaries | Deterministic, free, schema-validated | **GPT API:** cost, rate limits, fabricated findings |
-| **Hashed-token embeddings + RAG** | Ground insights in citations | 256-dim offline vectors, no infra, no egress | **Pinecone/Weaviate:** external service, cost, data egress |
-| **PyTorch + EmbeddingGemma (ml/)** | Fine-tune retrieval ranking (offline only) | Recall@K/MRR harness, synthetic data only, never touches runtime | Training on patient data: privacy violation; large LLMs: 4 GB VRAM limit |
+| **Hashed-token embeddings + RAG (prototype)** | Intended to ground insights in citations | 256-dim offline vectors, no infra, no egress — **module built but not yet wired to the API** | **Pinecone/Weaviate:** external service, cost, data egress |
+| **PyTorch + EmbeddingGemma (ml/)** | Offline retrieval-ranking experiments | Recall@K/MRR harness, synthetic data only, never touches runtime — **training not yet run (model access gated)** | Training on patient data: privacy violation; large LLMs: 4 GB VRAM limit |
 
 ### DevOps & Infrastructure
 
@@ -211,7 +213,7 @@ Browser SPA (vanilla JS)
 2. **Dashboard** — unified signals, trends, next steps.
 3. **Family tree** — click any node → detail modal → Edit record / Add relative / Remove; HbA1c 5.4→5.7→6.0 shows "increasing" trend card.
 4. **Insights** — metabolic signal with factors + "Why am I seeing this?" + screening checklist + specialty "(discussion)".
-5. **Reports** — upload PDF → pipeline steps visible → extracted values feed trends; mention injection guard + on-device OCR.
+5. **Reports** - upload PDF → pipeline steps visible → extracted values feed trends; mention injection guard + browser-first OCR (server fallback, no third-party service).
 6. **Rapid fire** — Lifestyle (BMR/TDEE), Timeline, Nearby Care (live OSM), Emergency mode, Settings (export/delete/audit).
 7. **Tests** — `npm test` → 10 suites green.
 8. **Close** — production plan (Postgres already live; MFA/reset/CI remaining) + ask evaluation criteria.
@@ -224,7 +226,7 @@ Browser SPA (vanilla JS)
 |---|---|
 | Why no ChatGPT/LLM? | Cost, PHI egress, and hallucinated numbers are unacceptable in health; PRD requires explainability. LLM only where output is non-clinical — and we use offline extractive instead. |
 | Why not React? | No build step, no toolchain failure modes; app is CRUD + charts — vanilla fits in 35 KB. |
-| Is this "real" AI? | Yes — 4 models: document intelligence, statistical trend analysis, expert rules system, RAG retrieval (PRD §10 hybrid AI). |
+| Is this "real" AI? | Yes - 4 models: document intelligence, statistical trend analysis, expert rules system, lifestyle engine (PRD §10 hybrid AI). An RAG/embedding layer is prototyped but not yet wired in. |
 | How accurate is extraction? | Digital PDFs: deterministic regex bands; photos: human-in-the-loop review; every value traceable to source line. |
 | Scale? | Stateless nginx + Node + PG → horizontal scale; k6 target 100 users p95 < 500 ms defined. |
 | Data safety? | scrypt, revokeable sessions, CSP, injection guard, consent, audit log, export/delete; MFA + CSRF in production plan. |
@@ -235,8 +237,9 @@ Browser SPA (vanilla JS)
 ## 7. Test & Quality Evidence
 
 - **10 suites:** extraction, lft-layout (photographed tables), trends, rules, storage (local + Supabase + Cloudinary mocked), research ×5.
-- **CI:** ESLint → Prettier → `npm test` against pgvector PG16 container with real migration.
-- **Load:** k6 script ready (login/upload/API groups, error-rate + latency metrics).
+- **CI:** `node --check` syntax pass → `npm audit` → `npm test` against a pgvector PG16 container with a real migration run (`.github/workflows/ci-cd.yml`; deploy/load-test steps skip until secrets are configured).
+- **Boot test:** `headless-boot.test.cjs` drives the SPA in jsdom against a running server (demo login → dashboard) — run separately with the server up.
+- **Load:** k6 script written (`scripts/load-test.js`, login/upload/API groups, error-rate + latency metrics) — runs in CI only when the STAGING_URL secret is configured; not yet executed against a live staging URL.
 - **Runtime:** `/api/health` returns storage mode + uptime for monitoring.
 
 ---

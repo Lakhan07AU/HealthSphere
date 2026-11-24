@@ -115,7 +115,16 @@ Deploy a secure, observable, scalable version to real users with:
 
 ---
 
-## 🗄️ Postgres Schema (Migration Target)
+## 🗄️ Postgres Schema — PLANNED (not yet implemented)
+
+> **Status note (audit):** This 30-table normalized design was the original plan.
+> What is **actually implemented and migrated today** is `backend/lib/schema.sql`:
+> **10 tables** — `users`, `sessions`, `user_collections` (JSONB blobs for profiles,
+> families, reports, metrics, logs, plans, doctors, contacts, reminders, settings,
+> sos, audit), plus `doctor_accounts`, `store_owner_accounts`, `stores`,
+> `consult_tickets`, `consult_appointments`, `consult_messages`, `feedback`.
+> `scripts/migrate-to-postgres.mjs` migrates JSON → these tables. The schema below
+> remains a future normalization target, not the current schema.
 
 ```sql
 -- users

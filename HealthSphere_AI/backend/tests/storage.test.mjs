@@ -2,6 +2,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import './_testenv.mjs'; // must precede db.js so tests never touch a real DB
 import { saveFile, readFile, deleteFile, storageBackend, shouldEmbed, locate, EMBED_MAX, cloudPublicId } from '../lib/storage.js';
 import { UPLOAD_DIR } from '../lib/db.js';
 

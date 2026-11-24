@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db, persist } from './db.js';
-import { hashPassword, verifyPassword, audit, parseToken } from './auth.js';
+import { hashPassword, verifyPassword, audit, parseToken, COOKIE_SECURE } from './auth.js';
 import { loginRateLimit, forgiveLoginRate } from './ratelimit.js';
 import { uid, todayISO } from './util.js';
 
@@ -77,7 +77,7 @@ route('POST', /^\/api\/doctor\/auth\/register$/, (req, res, p) => {
     db.doctorAccounts.push(doctor);
     persist();
     const token = issueDoctorSession(doctor.id);
-    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
+    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE}; Max-Age=${7 * 24 * 3600}`);
     ok(res, { doctor: pubDoctor(doctor), token });
   } catch (e) { bad(res, e); }
 }, { auth: false });
@@ -98,7 +98,7 @@ route('POST', /^\/api\/doctor\/auth\/login$/, (req, res, p) => {
     }
     forgiveLoginRate(p.req, { keySuffix: 'doctor-login' });
     const token = issueDoctorSession(doctor.id);
-    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
+    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE}; Max-Age=${7 * 24 * 3600}`);
     ok(res, { doctor: pubDoctor(doctor), token });
   } catch (e) { bad(res, e, 401); }
 }, { auth: false });

@@ -111,7 +111,8 @@ function serveStatic(req, res, pathname) {
   if (!PUBLIC) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('Not found — this process serves the API only. Static SPA is served by the frontend container.'); return; }
   let rel = pathname === '/' ? '/index.html' : pathname;
   const fp = path.normalize(path.join(PUBLIC, rel));
-  if (!fp.startsWith(PUBLIC)) { res.writeHead(403); res.end('Forbidden'); return; }
+  // Prefix check must include the separator so sibling dirs (e.g. PUBLIC + "-evil") are rejected.
+  if (fp !== PUBLIC && !fp.startsWith(PUBLIC + path.sep)) { res.writeHead(403); res.end('Forbidden'); return; }
   fs.stat(fp, (statErr, stat) => {
     if (statErr || !stat.isFile()) {
       // SPA fallback → index.html (never cached)

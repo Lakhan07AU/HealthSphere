@@ -4,6 +4,9 @@ import { uid } from './util.js';
 import { validateConsent } from './terms.js';
 
 const SESSION_DAYS = 7;
+/* Append to session cookies in production (HTTPS) only — browsers reject
+   Secure cookies over plain-HTTP dev servers, so this must stay conditional. */
+export const COOKIE_SECURE = process.env.NODE_ENV === 'production' ? '; Secure' : '';
 
 export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');

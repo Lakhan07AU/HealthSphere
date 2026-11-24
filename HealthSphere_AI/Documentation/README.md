@@ -1,11 +1,11 @@
 # HealthSphere AI - README
 
 ## Project Overview
-HealthSphere AI is a zero-dependency, rule-based preventive-care management platform that analyzes your health records, family history, and reports to generate personalized insights and risk signals. All processing occurs on-device; nothing leaves your server.
+HealthSphere AI is a minimal-dependency, rule-based preventive-care management platform that analyzes your health records, family history, and reports to generate personalized insights and risk signals. All processing happens on your own server — no third-party AI or analytics services are called, and no health data is sent outside your deployment.
 
 **Core Features:**
 - Family health history tree with maternal/paternal grandparents
-- Lab report upload & automatic value extraction (PDF + in-browser OCR for images)
+- Lab report upload & automatic value extraction (PDF text parsing; images use browser OCR first with a server-side Tesseract fallback — no external OCR service)
 - Risk signals & preventive-care guidance
 - Lifestyle tracking & reminders
 - Family history patterns & genetic risk patterns
@@ -191,24 +191,24 @@ Browse the catalogue at `#/stores` or via the API: `GET /api/stores/<store-id>/p
 │           ▼                           ▼                      │
 │  ┌────────────────────────────────────────────────────────────┐ │
 │  │  DATABASE (PostgreSQL)                                       │ │
-│  │  - tables: users, reports, metrics, profiles, reminders   │ │
-│  │  - pg pool (connection pooling)                            │ │
+│  │  - users, sessions, user_collections (JSONB), consult tables│ │
+│  │  - pg pool (connection pooling); JSON file fallback for dev │ │
 │  └────────────────────────────────────────────────────────────┘ │
 │           │                           │                      │
 │           ▼                           ▼                      │
 │  ┌────────────────────────────────────────────────────────────┐ │
-│  │  ZERO‑DEPENDENCY CORE                                        │ │
-│  │  - No npm packages beyond `pg` (as designed for hackathon) │ │
+│  │  MINIMAL-DEPENDENCY CORE                                    │ │
+│  │  - Two npm packages: pg (database) + tesseract.js (OCR)    │ │
 │  │  - Rule‑based extraction (regex + alias patterns)          │ │
-│  │  - In‑browser OCR via tesseract.js CDN (only at upload)   │ │
+│  │  - OCR in-browser first; server-side Tesseract fallback    │ │
 │  │  - All logic stays on‑server; nothing streams externally │ │
 │  └────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Key Technical Decisions
-1. **Zero‑dependency backend** — only `pg` for database; all extraction is regex‑based
-2. **In‑browser OCR** — tesseract.js from CDN; no server-side image processing
+1. **Minimal-dependency backend** — only `pg` and `tesseract.js`; all extraction is regex‑based
+2. **OCR, browser-first** — tesseract.js runs in the browser when possible; `ocr-server.js` is a local Tesseract fallback if browser OCR fails. Nothing is sent to a cloud OCR provider
 3. **Cookie‑based auth** — `hs_token` HttpOnly cookie; no JWTs or localStorage
 4. **Cache busting** — `window.APP_VERSION` + `?v=` query on all assets; bump on every frontend change
 5. **Archival‑safe report storage** — stored files survive database migrations; `ocrText` capped at 30KB
@@ -266,4 +266,4 @@ D:\Github\HealthSphere\HealthSphere_AI\
 - For auth issues: clear cookies for `localhost` and re‑register
 
 ---
-*HealthSphere AI — Family Health Intelligence, Privacy‑First, Zero‑Dependency.*
+*HealthSphere AI - Family Health Intelligence, Privacy-First, Minimal-Dependency.*

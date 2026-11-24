@@ -14,19 +14,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
+import { createRequire } from 'node:module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const DATA_DIR = process.env.HealthSphere_DATA_DIR || process.env.DATA_DIR || path.join(ROOT, 'backend', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
+const SCHEMA_PATH = path.join(ROOT, 'backend', 'lib', 'schema.sql');
+
+/* pg lives in backend/node_modules; resolve it from there so this script runs
+   from the repo root (npm run, CI) without a node_modules of its own. */
+const require = createRequire(path.join(ROOT, 'backend', 'package.json'));
+const pg = require('pg');
 
 const { Client } = pg;
 
 /* Helper: read a field accepting both camelCase and snake_case keys */
 function g(obj, camel, snake) {
   if (!obj) return null;
-  return obj[camel] ?? obj[snake] ?? null;
+  return obj[camel] ?? (snake ? obj[snake] : null) ?? null;
+}
+
+/* Same connection priority as lib/db.js: DATABASE_URL / SUPABASE_DB_URL first,
+   then PG_* (project naming) with standard libpq fallbacks (PGHOST, PGPORT,
+   PGUSER, PGPASSWORD, PGDATABASE) so CI/psql-style environments that export the
+   libpq names are honored instead of silently falling back to the default DB. */
+function connectionConfig() {
+  const connStr = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+  if (connStr) return { connectionString: connStr, ssl: /sslmode=require/.test(connStr) ? { rejectUnauthorized: false } : undefined };
+  return {
+    host: process.env.PG_HOST || process.env.PGHOST || '127.0.0.1',
+    port: Number(process.env.PG_PORT || process.env.PGPORT || 5432),
+    user: process.env.PG_USER || process.env.PGUSER || 'postgres',
+    password: process.env.PG_PASSWORD || process.env.PGPASSWORD || 'postgres',
+    database: process.env.PG_DATABASE || process.env.PGDATABASE || 'healthsphere',
+    ssl: false
+  };
 }
 
 async function main() {
@@ -41,17 +64,22 @@ async function main() {
   const json = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
   console.log('[migrate] Loaded JSON, users:', json.users?.length || 0);
 
-  const client = new Client({
-    host: process.env.PG_HOST || '127.0.0.1',
-    port: Number(process.env.PG_PORT || 5432),
-    user: process.env.PG_USER || 'postgres',
-    password: process.env.PG_PASSWORD || 'postgres',
-    database: process.env.PG_DATABASE || 'healthsphere',
-    ssl: false
-  });
+  const client = new Client(connectionConfig());
 
   await client.connect();
-  console.log('[migrate] Connected to local Postgres');
+  /* Log the exact target so a wrong database is obvious before any write. */
+  const cfg = client.connectionParameters || {};
+  console.log(`[migrate] Connected to ${cfg.user}@${cfg.host}:${cfg.port}/${cfg.database}`);
+
+  /* Apply the schema first (idempotent CREATE TABLE IF NOT EXISTS / ALTER),
+     exactly like lib/db.js does on startup. */
+  if (fs.existsSync(SCHEMA_PATH)) {
+    await client.query(fs.readFileSync(SCHEMA_PATH, 'utf8'));
+    console.log('[migrate] Schema applied (backend/lib/schema.sql)');
+  } else {
+    console.error('[migrate] Schema file missing:', SCHEMA_PATH);
+    process.exit(1);
+  }
 
   await client.query('BEGIN');
 
@@ -67,7 +95,7 @@ async function main() {
           passwordHash=EXCLUDED.passwordHash, createdAt=EXCLUDED.createdAt, consent=EXCLUDED.consent
       `, [
         u.id, u.email, u.name,
-        g(u, 'passwordSalt', 'password_hash'),
+        g(u, 'passwordSalt', 'password_salt'),
         g(u, 'passwordHash', 'password_hash'),
         g(u, 'createdAt', 'created_at'),
         JSON.stringify(u.consent || {})
@@ -129,7 +157,7 @@ async function main() {
           specialization=EXCLUDED.specialization
       `, [
         d.id, d.email, d.name,
-        g(d, 'passwordSalt', 'password_hash'),
+        g(d, 'passwordSalt', 'password_salt'),
         g(d, 'passwordHash', 'password_hash'),
         d.qualification || '', d.specialization || '',
         d.verificationStatus || 'pending', d.availabilityStatus || 'offline',
@@ -147,7 +175,7 @@ async function main() {
           email=EXCLUDED.email, ownerName=EXCLUDED.ownerName, storeName=EXCLUDED.storeName
       `, [
         o.id, o.email, o.ownerName, o.storeName, o.storeId,
-        g(o, 'passwordSalt', 'password_hash'),
+        g(o, 'passwordSalt', 'password_salt'),
         g(o, 'passwordHash', 'password_hash'),
         g(o, 'createdAt', 'created_at') || new Date().toISOString()
       ]);

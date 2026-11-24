@@ -60,6 +60,20 @@ export async function rateLimit(sourceId, minIntervalMs = 1100) {
 }
 
 /* ---------------- connector: Europe PMC ---------------- */
+/* Some publishers register articles against issues far in the future —
+   Europe PMC currently returns firstPublicationDate in 2028 for papers
+   published in 2026 (confirmed against their live API), which made the
+   Research Hub sort bogus "Published: Jun 26, 2028" entries to the very top.
+   Near-future issue dates (a few weeks out) are normal in biomedical
+   publishing, so only dates more than 180 days ahead are treated as
+   metadata noise and rejected. */
+const FUTURE_TOLERANCE_MS = 180 * 24 * 60 * 60 * 1000;
+function plausiblePublishedDate(iso) {
+  if (!iso) return false;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) && t - Date.now() <= FUTURE_TOLERANCE_MS;
+}
+
 export const europepmc = {
   id: 'europepmc',
   name: 'Europe PMC',
@@ -102,7 +116,11 @@ async function normalizeEuropepmc(r, source) {
     url: r.doi ? `https://doi.org/${r.doi}` : (r.fullTextUrlList?.fullTextUrl?.[0]?.url || `https://europepmc.org/article/${r.source}/${r.id}`),
     doi: r.doi || null,
     pmid: r.pmid || null,
-    publishedAt: r.firstPublicationDate || r.firstIndexDate || null,
+    // Reject implausible future issue dates (see plausiblePublishedDate) and
+    // fall back to the index date, which is always a real source timestamp.
+    publishedAt: plausiblePublishedDate(r.firstPublicationDate)
+      ? r.firstPublicationDate
+      : (plausiblePublishedDate(r.firstIndexDate) ? r.firstIndexDate : null),
     modifiedAt: r.firstIndexDate || null,
     articleType: r.pubTypeList?.pubType?.some(t => /review/i.test(t)) ? 'paper' : 'paper',
     studyType: (r.pubTypeList?.pubType || []).join('; ') || null,
@@ -197,7 +215,7 @@ export const pubmed = {
           url: `https://pubmed.ncbi.nlm.nih.gov/${id}/`,
           doi: (r.articleids || []).find(a => a.idtype === 'doi')?.value || null,
           pmid: String(id),
-          publishedAt: r.pubdate ? toIso(r.pubdate) : null,
+          publishedAt: pickPublishedDate(r),
           modifiedAt: null,
           articleType: (r.pubtype || []).some(t => /review/i.test(t)) ? 'paper' : 'paper',
           studyType: (r.pubtype || []).join('; ') || null,
@@ -213,6 +231,15 @@ export const pubmed = {
   }
 };
 const toIso = s => { const m = String(s).match(/^(\d{4})[ -]?(\w{3})?[ -]?(\d{0,2})/); if (!m) return null; try { return new Date(`${m[1]} ${m[2] || 'Jan'} ${m[3] || '1'}`).toISOString().slice(0, 10); } catch { return null; } };
+/* Issue dates a few weeks ahead are normal; implausible far-future ones fall
+   back to the electronic publication date (or null) — same policy as the
+   Europe PMC connector above. */
+const pickPublishedDate = r => {
+  const pd = r.pubdate ? toIso(r.pubdate) : null;
+  if (plausiblePublishedDate(pd)) return pd;
+  const ed = r.epubdate ? toIso(r.epubdate) : null;
+  return plausiblePublishedDate(ed) ? ed : null;
+};
 
 /* ---------------- connector: WHO Disease Outbreak News (RSS) ---------------- */
 export const whoDon = {

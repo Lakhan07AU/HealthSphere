@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { db, persist } from './db.js';
-import { hashPassword, verifyPassword, audit, parseToken } from './auth.js';
+import { hashPassword, verifyPassword, audit, parseToken, COOKIE_SECURE } from './auth.js';
 import { loginRateLimit, forgiveLoginRate } from './ratelimit.js';
 import { uid, haversine } from './util.js';
 import { fetchNearbyLive, geocodePlace, FACILITIES, CITIES } from './hospitals.js';
@@ -88,7 +88,7 @@ route('POST', /^\/api\/store\/auth\/register$/, (req, res, p) => {
     persist();
 
     const token = issueStoreSession(owner.id);
-    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
+    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE}; Max-Age=${7 * 24 * 3600}`);
     ok(res, { owner: pubOwner(owner), store, token });
   } catch (e) { bad(res, e); }
 }, { auth: false });
@@ -110,7 +110,7 @@ route('POST', /^\/api\/store\/auth\/login$/, (req, res, p) => {
     forgiveLoginRate(p.req, { keySuffix: 'store-login' });
     const token = issueStoreSession(owner.id);
     const store = db.stores.find(s => s.ownerId === owner.id);
-    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
+    res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE}; Max-Age=${7 * 24 * 3600}`);
     ok(res, { owner: pubOwner(owner), store, token });
   } catch (e) { bad(res, e, 401); }
 }, { auth: false });

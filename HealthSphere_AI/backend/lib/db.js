@@ -157,11 +157,14 @@ async function connectPostgres() {
     });
   } else {
     client = new Client({
-      host: process.env.PG_HOST || 'localhost',
-      port: Number(process.env.PG_PORT || 5432),
-      user: process.env.PG_USER || 'postgres',
-      password: process.env.PG_PASSWORD || 'postgres',
-      database: process.env.PG_DATABASE || 'healthsphere',
+      /* PG_* (project naming) with standard libpq fallbacks (PGHOST, PGPORT,
+         PGUSER, PGPASSWORD, PGDATABASE) so environment-driven deployments and
+         CI that export libpq names connect to the intended database. */
+      host: process.env.PG_HOST || process.env.PGHOST || 'localhost',
+      port: Number(process.env.PG_PORT || process.env.PGPORT || 5432),
+      user: process.env.PG_USER || process.env.PGUSER || 'postgres',
+      password: process.env.PG_PASSWORD || process.env.PGPASSWORD || 'postgres',
+      database: process.env.PG_DATABASE || process.env.PGDATABASE || 'healthsphere',
       ssl: process.env.PG_SSL === 'true' ? { rejectUnauthorized: false } : false
     });
   }
@@ -293,16 +296,27 @@ async function persistToPostgres(client) {
 }
 
 /* ---------- Blocking init with top-level await ---------- */
-try {
-  pgClient = await connectPostgres();
-  pgEnabled = true;
-  db = await loadFromPostgres(pgClient);
-  console.log('[db] using PostgreSQL persistence (local)');
-} catch (e) {
-  console.error('[db] PostgreSQL unavailable — JSON file mode:', e.message);
+/* HealthSphere_STORAGE=json (or 'file'/'0'/'false') forces the JSON file
+   backend and never opens a Postgres connection. Tests set this so they can
+   never touch a developer's or CI's real database. */
+const forceJsonMode = /^(json|file|0|false|no)$/i.test(process.env.HealthSphere_STORAGE || '');
+if (forceJsonMode) {
+  console.log('[db] HealthSphere_STORAGE=json — JSON file mode (Postgres skipped)');
   pgEnabled = false;
   pgClient = null;
   try { db = { ...defaults(), ...JSON.parse(fs.readFileSync(DB_PATH, 'utf8')) }; } catch { /* fresh */ }
+} else {
+  try {
+    pgClient = await connectPostgres();
+    pgEnabled = true;
+    db = await loadFromPostgres(pgClient);
+    console.log('[db] using PostgreSQL persistence (local)');
+  } catch (e) {
+    console.error('[db] PostgreSQL unavailable — JSON file mode:', e.message);
+    pgEnabled = false;
+    pgClient = null;
+    try { db = { ...defaults(), ...JSON.parse(fs.readFileSync(DB_PATH, 'utf8')) }; } catch { /* fresh */ }
+  }
 }
 
 const persistToFile = () => {

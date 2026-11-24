@@ -176,7 +176,7 @@ def create_deck():
         ("Node server", "security headers\npayload limits\nregex router"),
         ("4 Models", "extraction \u2192 trends\n\u2192 rules \u2192 lifestyle"),
         ("Safety layer", "strip diagnosis\nwords, attach\ndisclaimers"),
-        ("PostgreSQL", "30 tables\nJSON fallback\nfor dev/tests"),
+        ("PostgreSQL", "10 tables\n+ JSON fallback\nfor dev/tests"),
     ]
     for i, (t, d) in enumerate(steps):
         left = Inches(0.7) + i * Inches(2.05)
@@ -197,8 +197,9 @@ def create_deck():
     bullet(tf, "Every response passes through the safety layer before the user ever sees it \u2014 "
                "signals with no explainable factors are dropped, and words like "
                "'diagnosis', 'prescribe', 'cure' are stripped out.", 13, space=8, first=True)
-    bullet(tf, "Zero npm dependencies in the backend. Node's built-in http, zlib (for PDF parsing) "
-               "and crypto (for hashing) cover everything I needed.", 13, color=C_MUTED)
+    bullet(tf, "Only two npm packages in the backend (pg + tesseract.js). Node's built-in "
+               "http, zlib (for PDF parsing) and crypto (for hashing) cover everything else.",
+          13, color=C_MUTED)
 
     # ============ SLIDE 5 — FOUR MODELS ============
     s = prs.slides.add_slide(blank)
@@ -207,7 +208,7 @@ def create_deck():
         ("1. Document Intelligence", "extraction.js + pdftext.js",
          "\u2022 Custom PDF text miner \u2014 walks stream objects, inflates with Node zlib (no pdf library)\n"
          "\u2022 ~25 analytes: aliases, sex-specific bands, unit harmonization\n"
-         "\u2022 Photos: OCR runs in the browser first, images never leave the device\n"
+         "\u2022 Photos: OCR runs in the browser first; a local server-side Tesseract fallback kicks in if that fails \u2014 no third-party OCR service either way\n"
          "\u2022 Prompt-injection guard: instruction lines inside reports are dropped"),
         ("2. Trend Engine", "trends.js",
          "\u2022 Least-squares regression per metric \u2192 increasing / stable / decreasing\n"
@@ -249,8 +250,9 @@ def create_deck():
     bullet(tf, "So instead of a black box, I built a glass box:", 14, True, C_BLUE, 8)
     bullet(tf, "Deterministic extraction \u2192 statistical trends \u2192 evidence-informed rules "
                "\u2192 safety layer \u2192 plain-English explanation.", 13.5, True, C_DARK, 8)
-    bullet(tf, "Where I do use ML: an offline pipeline (ml/) to fine-tune an embedding model "
-               "for retrieving relevant research articles \u2014 ranking only, never deciding values.",
+    bullet(tf, "Where I do use ML: an offline pipeline (ml/) is written to fine-tune an embedding "
+               "model for retrieving relevant research articles \u2014 ranking only, never deciding "
+               "values. Training itself hasn't run yet: the model is access-gated.",
           12.5, color=C_MUTED)
 
     c = card(s, Inches(8.5), Inches(2.0), Inches(4.0), Inches(4.4), C_LIGHT, C_ACCENT)
@@ -301,7 +303,7 @@ def create_deck():
         ("PostgreSQL", "Primary database", "ACID for medical records, joins, JSONB, real backups", "MongoDB \u2014 no relational integrity; SQLite \u2014 single-writer"),
         ("Vanilla JS SPA", "Frontend (16 views)", "No build step, ~35KB core, edits are instant", "React \u2014 toolchain + bundle bloat for a CRUD app"),
         ("Custom PDF miner", "Report parsing", "100 lines on Node zlib \u2014 I know exactly how it works", "pdf.js \u2014 5MB dep for one job"),
-        ("Tesseract.js", "OCR for photos", "Runs in-browser \u2014 report images never leave the phone", "Cloud OCR \u2014 paid + health data egress"),
+        ("Tesseract.js", "OCR for photos", "Browser-first recognition; local server fallback \u2014 no cloud OCR provider ever sees the image", "Cloud OCR \u2014 paid + health data egress"),
         ("nginx + Docker", "Deployment", "Edge caching + API proxy, one-command stack", "Serving static from Node \u2014 blocks the event loop"),
     ]
     # table header
@@ -333,7 +335,7 @@ def create_deck():
            14, True, C_NAVY, 10, first=True)
     bullet(tf, "So db.js now works in two modes:", 13.5, True, C_ACCENT, 8)
     bullet(tf, "\u2022  If DATABASE_URL / SUPABASE_DB_URL is set \u2192 PostgreSQL "
-               "(30 tables, indexed queries, same camelCase API)", 13, space=7)
+               "(10 tables + JSONB collections, indexed queries, same camelCase API)", 13, space=7)
     bullet(tf, "\u2022  If not \u2192 JSON fallback, so the demo and the test suite "
                "never break when there's no DB around", 13, space=10)
     bullet(tf, "The migration script (scripts/migrate-to-postgres.mjs) moves existing "
@@ -346,34 +348,35 @@ def create_deck():
 
     c = card(s, Inches(8.5), Inches(2.0), Inches(4.0), Inches(4.2), C_LIGHT, C_ACCENT)
     tf = textbox(s, Inches(8.8), Inches(2.25), Inches(3.4), Inches(3.7))
-    bullet(tf, "TABLES COVER", 11, True, C_ACCENT, 10, first=True)
-    bullet(tf, "users · sessions · profiles\nfamily_members · reports\nmetrics · lifestyle_logs\n"
-               "reminders · settings · sos\naudit_logs · doctors\nconsult_* · stores\n"
-               "research articles \u2026", 11.5, color=C_DARK, space=8)
-    bullet(tf, "Indexes on (user_id, key, date)\nfor the trend queries \u2014 the\none hot path that matters.",
+    bullet(tf, "TABLES COVER (schema.sql)", 11, True, C_ACCENT, 10, first=True)
+    bullet(tf, "users · sessions\nuser_collections:\n profiles · families\n reports · metrics\n"
+               "logs · reminders\n settings · sos · audit\ndoctor_accounts\nstores · consult_*\nfeedback",
+          11.5, color=C_DARK, space=8)
+    bullet(tf, "Primary keys only \u2014 the app\ncurrently loads rows into\nmemory rather than\nquerying per-request.",
           11.5, color=C_MUTED)
 
     # ============ SLIDE 10 — TESTING ============
     s = prs.slides.add_slide(blank)
-    header(s, "Testing \u2014 10 suites, and what each one protects")
+    header(s, "Testing \u2014 11 suites, and what each one protects")
     tests = [
         ("extraction", "lab values parsed correctly from report text"),
         ("lft-layout", "photographed/table reports: aliases, units, ranges, confidence"),
         ("trends", "increasing / stable / jump / stale / empty-series all detected"),
         ("rules", "signals fire correctly AND the safety layer blocks diagnosis language"),
         ("storage", "local + Supabase + Cloudinary branches (mocked)"),
-        ("research ×5", "schema states, dedup, offline summarizer, connectors, API gating"),
+        ("research \u00d75", "schema states, dedup, offline summarizer, connectors, API gating"),
+        ("html-inline-scripts", "inline boot script parses \u2014 guards APP_VERSION + error overlay"),
     ]
     for i, (t, d) in enumerate(tests):
         col, row = i % 2, i // 2
         left = Inches(0.8) + col * Inches(6.1)
-        top = Inches(1.8) + row * Inches(1.15)
-        card(s, left, top, Inches(5.8), Inches(1.0))
-        tf = textbox(s, left + Inches(0.25), top + Inches(0.15), Inches(5.3), Inches(0.75))
+        top = Inches(1.72) + row * Inches(1.02)
+        card(s, left, top, Inches(5.8), Inches(0.92))
+        tf = textbox(s, left + Inches(0.25), top + Inches(0.12), Inches(5.3), Inches(0.72))
         bullet(tf, "\u2705  " + t, 13, True, C_GREEN, 3, first=True)
         bullet(tf, d, 11.5, color=C_DARK, space=0)
-    tf = textbox(s, Inches(0.8), Inches(5.5), Inches(11.7), Inches(1.4))
-    bullet(tf, "npm test  \u2192  all 10 green (ran today, before this presentation)",
+    tf = textbox(s, Inches(0.8), Inches(5.85), Inches(11.7), Inches(1.3))
+    bullet(tf, "npm test  \u2192  all 11 green (ran today, before this presentation)",
            14, True, C_NAVY, 8, first=True)
     bullet(tf, "Also set up: k6 load test (target 100 users, p95 < 500ms) and a GitHub "
                "Actions pipeline that lints, tests against a real Postgres container, "
@@ -447,12 +450,12 @@ def create_deck():
     tf = textbox(s, Inches(1.1), Inches(2.1), Inches(5.2), Inches(4.4))
     bullet(tf, "DONE & VERIFIED", 12, True, C_GREEN, 10, first=True)
     for it in ["4 intelligence models + safety layer",
-               "10/10 test suites passing",
+               "11/11 test suites passing",
                "Interactive family tree (click / edit / add)",
                "Postgres layer + migration script",
-               "Research Hub with 4 official sources + RAG grounding",
+               "Research Hub with 4 official sources (RAG prototype not yet wired to API)",
                "Docker compose stack (nginx + node)",
-               "CI pipeline: lint \u2192 test on real PG \u2192 migrate",
+               "CI pipeline: syntax check \u2192 test on real PG \u2192 migrate",
                "k6 load-test script written",
                "Security headers, rate limits, audit log"]:
         bullet(tf, "\u2713  " + it, 12.5, space=7)

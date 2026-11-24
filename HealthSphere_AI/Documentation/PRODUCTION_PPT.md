@@ -79,7 +79,7 @@ theme: custom
 
 ## Day 1: Infrastructure & Database Migration
 - Provision Supabase + Cloudinary
-- Design & run Postgres migration (30 tables)
+- Design & run Postgres migration (current schema.sql: 10 tables + JSONB collections)
 - Deploy to Railway/Render + custom domain + TLS
 - Verify cloud file storage end-to-end
 
@@ -278,7 +278,7 @@ X-Frame-Options: DENY
 
 ## Quarter 1: Scale & Differentiate
 - Insurance claims helper
-- AI-enhanced insights (fine-tuned on anonymized data)
+- ML-assisted insights (embedding pipeline ready in ml/; model training pending gated Hugging Face access)
 - Multi-language support (i18n)
 - Enterprise features (SSO, audit logs API, white-label)
 

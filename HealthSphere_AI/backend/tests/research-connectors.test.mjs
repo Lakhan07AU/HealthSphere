@@ -101,6 +101,45 @@ assert.ok(listSources().some(s => s.id === 'europepmc' && s.enabled), 'europepmc
 assert.ok(listSources().some(s => s.id === 'cdc' && !s.enabled), 'manual sources disabled by default');
 assert.strictEqual(listTopics().length, 10, 'topic catalog seeded');
 
+/* ---------- 8. implausible future publication dates are rejected ----------
+   Reproduces the real bug: Europe PMC registered 2026 papers against 2028
+   issues (live-API confirmed), so the hub sorted "Published: Jun 26, 2028"
+   to the top. Far-future dates must fall back to the index/epub date; normal
+   near-future issue dates (weeks out) must be kept. Dates are computed
+   relative to now so this test never goes stale. */
+const daysAhead = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+const farDate = daysAhead(400);   // > 180 days ahead -> metadata noise
+const nearDate = daysAhead(30);   // weeks ahead -> normal print-issue date
+const idxDate = daysAgo(3);       // Europe PMC firstIndexDate (real timestamp)
+
+mockRouter([['ebi.ac.uk/europepmc', () => json200({ resultList: { result: [
+  { id: 'FUT1', title: 'Assigned to a far-future issue', abstractText: 'Abstract body for normalization.', firstPublicationDate: farDate, firstIndexDate: idxDate, doi: '10.1/fut1' },
+  { id: 'FUT2', title: 'Only a far-future date, no index date', abstractText: 'Abstract body for normalization.', firstPublicationDate: farDate },
+  { id: 'NEAR', title: 'Near-future issue date is normal', abstractText: 'Abstract body for normalization.', firstPublicationDate: nearDate }
+] } })]]);
+r = await europepmc.sync({ id: 'europepmc', baseUrl: 'https://www.ebi.ac.uk/europepmc/webservices/rest' }, { maxPages: 1 });
+let byTitle = Object.fromEntries(listArticles().map(a => [a.title, a]));
+assert.strictEqual(byTitle['Assigned to a far-future issue']?.publishedAt, idxDate, 'far-future date falls back to the index date');
+assert.strictEqual(byTitle['Only a far-future date, no index date']?.publishedAt, null, 'far-future date without fallback becomes null');
+assert.strictEqual(byTitle['Near-future issue date is normal']?.publishedAt, nearDate, 'near-future issue date kept as-is');
+
+const farYear = new Date(Date.now() + 400 * 86400000).getUTCFullYear();
+const farPub = `${farYear} Dec`; // parses to ~+370d -> implausible
+mockRouter([
+  ['esearch.fcgi', () => json200({ esearchresult: { idlist: ['911', '912'], webenv: 'WF' } })],
+  ['esummary.fcgi', () => json200({ result: {
+    '911': { title: 'Alpha cohort analysis of far-future PubMed issue dates', authors: [], fulljournalname: 'J Fut', pubdate: farPub, epubdate: idxDate, articleids: [], pubtype: ['Journal Article'] },
+    '912': { title: 'Zebra species survey in tropical wetlands', authors: [], fulljournalname: 'J Fut', pubdate: farPub, articleids: [], pubtype: ['Journal Article'] }
+  } })]
+]);
+r = await pubmed.sync({ id: 'pubmed', baseUrl: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils' }, { maxPages: 1, pageSize: 25 });
+byTitle = Object.fromEntries(listArticles().map(a => [a.title, a]));
+const pubStored = byTitle['Alpha cohort analysis of far-future PubMed issue dates']?.publishedAt;
+assert.ok(pubStored && pubStored !== `${farYear}-12-01`, 'pubmed rejects the implausible issue date');
+assert.ok(Date.parse(pubStored) - Date.now() <= 180 * 86400000, 'pubmed falls back to a plausible date');
+assert.strictEqual(byTitle['Zebra species survey in tropical wetlands']?.publishedAt, null, 'pubmed implausible date without fallback becomes null');
+
 globalThis.fetch = realFetch;
 console.log('[PASS] research-connectors.test.mjs — connectors, retries, malformed data OK');
 process.exit(0);

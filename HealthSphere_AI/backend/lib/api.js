@@ -5,7 +5,7 @@ import { db, persist, coll, objColl, storageMode, DATA_DIR } from './db.js';
 import { saveFile, readFile, deleteFile, storageBackend, shouldEmbed, locate, EMBED_MAX } from './storage.js';
 import {
   registerUser, loginUser, logoutToken, getAuthedUser, parseToken,
-  changePassword, audit, isAdmin
+  changePassword, audit, isAdmin, COOKIE_SECURE
 } from './auth.js';
 import { loginRateLimit, forgiveLoginRate } from './ratelimit.js';
 import { processDocument, explainReport, flagFor, structuredFromText } from './extraction.js';
@@ -1207,7 +1207,7 @@ function initUserData(userId) {
   persist();
 }
 function setAuth(res, token) {
-  res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 3600}`);
+  res.setHeader('Set-Cookie', `hs_token=${token}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE}; Max-Age=${7 * 24 * 3600}`);
 }
 
 /* ---------------- dispatcher ---------------- */
